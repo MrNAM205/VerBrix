@@ -1,0 +1,84 @@
+version: '3.8'
+services:
+  # --- SOVEREIGN SERVICE ---
+  sovereign:
+    build:
+      context: ./sovereign--financial-cockpit
+    ports:
+      - "8001:8000"
+    networks:
+      - verobrix_network
+    volumes:
+      - ./sovereign--financial-cockpit:/app
+
+  # --- SUPERAGI SERVICES (paths adjusted) ---
+  superagi_backend:
+    volumes:
+      - "./SuperAGI-main:/app"
+    build:
+      context: ./SuperAGI-main
+    depends_on:
+      - superagi_redis
+      - superagi_postgres
+    networks:
+      - verobrix_network
+    command: ["/app/wait-for-it.sh", "superagi_postgres:5432","-t","60","--","/app/entrypoint.sh"]
+
+  superagi_celery:
+    volumes:
+      - "./SuperAGI-main:/app"
+      - "${EXTERNAL_RESOURCE_DIR:-./SuperAGI-main/workspace}:/app/ext"
+    build:
+      context: ./SuperAGI-main
+    depends_on:
+      - superagi_redis
+      - superagi_postgres
+    networks:
+      - verobrix_network
+    command: ["/app/entrypoint_celery.sh"]
+
+  superagi_gui:
+    build:
+      context: ./SuperAGI-main/gui
+      args:
+        NEXT_PUBLIC_API_BASE_URL: "/api"
+    networks:
+      - verobrix_network
+
+  superagi_redis:
+    image: "redis/redis-stack-server:latest"
+    networks:
+      - verobrix_network
+    volumes:
+      - superagi_redis_data:/data
+
+  superagi_postgres:
+    image: "docker.io/library/postgres:15"
+    environment:
+      - POSTGRES_USER=superagi
+      - POSTGRES_PASSWORD=password
+      - POSTGRES_DB=super_agi_main
+    volumes:
+      - superagi_postgres_data:/var/lib/postgresql/data/
+    networks:
+      - verobrix_network
+
+  superagi_proxy:
+    image: nginx:stable-alpine
+    ports:
+      - "3000:80"
+    networks:
+      - verobrix_network
+    depends_on:
+      - superagi_backend
+      - superagi_gui
+    volumes:
+      - ./SuperAGI-main/nginx/default.conf:/etc/nginx/conf.d/default.conf
+
+networks:
+  verobrix_network:
+    driver: bridge
+
+volumes:
+  superagi_postgres_data:
+  superagi_redis_data:
